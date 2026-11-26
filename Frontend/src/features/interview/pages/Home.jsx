@@ -1,29 +1,66 @@
-import React, { useState, useRef } from 'react'
+import { useState } from 'react'
 import "../style/home.scss"
 import { useInterview } from '../hooks/useInterview.js'
 import { useNavigate } from 'react-router'
 
 const Home = () => {
 
-    const { loading, generateReport,reports } = useInterview()
+    const { generateReport, reports } = useInterview()
     const [ jobDescription, setJobDescription ] = useState("")
     const [ selfDescription, setSelfDescription ] = useState("")
-    const resumeInputRef = useRef()
+    const [ selectedResume, setSelectedResume ] = useState(null)
+    const [ formError, setFormError ] = useState("")
+    const [ isSubmitting, setIsSubmitting ] = useState(false)
+    const handleJobDescriptionChange = (event) => {
+        setJobDescription(event.target.value)
+        setFormError("")
+    }
 
     const navigate = useNavigate()
 
-    const handleGenerateReport = async () => {
-        const resumeFile = resumeInputRef.current.files[ 0 ]
-        const data = await generateReport({ jobDescription, selfDescription, resumeFile })
-        navigate(`/interview/${data._id}`)
+    const handleResumeChange = (event) => {
+        const file = event.target.files?.[0] ?? null
+        setSelectedResume(file)
+        setFormError("")
+
+        if (file && (file.type !== "application/pdf" || file.size > 5 * 1024 * 1024)) {
+            setFormError(file.type !== "application/pdf"
+                ? "Please upload your resume as a PDF."
+                : "Your resume must be 5 MB or smaller.")
+        }
     }
 
-    if (loading) {
-        return (
-            <main className='loading-screen'>
-                <h1>Loading your interview plan...</h1>
-            </main>
-        )
+    const handleGenerateReport = async () => {
+        if (isSubmitting) return
+
+        if (!jobDescription.trim()) {
+            setFormError("Please enter the target job description.")
+            return
+        }
+
+        if (!selectedResume && !selfDescription.trim()) {
+            setFormError("Upload a PDF resume or enter a self-description to continue.")
+            return
+        }
+
+        if (selectedResume && (selectedResume.type !== "application/pdf" || selectedResume.size > 5 * 1024 * 1024)) {
+            setFormError(selectedResume.type !== "application/pdf"
+                ? "Please upload your resume as a PDF."
+                : "Your resume must be 5 MB or smaller.")
+            return
+        }
+
+        setFormError("")
+        setIsSubmitting(true)
+        try {
+            const data = await generateReport({ jobDescription, selfDescription, resumeFile: selectedResume })
+            navigate(`/interview/${data._id}`)
+        } catch (error) {
+            console.error('Failed to generate report', error)
+            setFormError(error.response?.data?.message || "We couldn't generate your interview plan. Please try again.")
+        } finally {
+            setIsSubmitting(false)
+        }
     }
 
     return (
@@ -49,12 +86,13 @@ const Home = () => {
                             <span className='badge badge--required'>Required</span>
                         </div>
                         <textarea
-                            onChange={(e) => { setJobDescription(e.target.value) }}
+                            value={jobDescription}
+                            onChange={handleJobDescriptionChange}
                             className='panel__textarea'
                             placeholder={`Paste the full job description here...\ne.g. 'Senior Frontend Engineer at Google requires proficiency in React, TypeScript, and large-scale system design...'`}
                             maxLength={5000}
                         />
-                        <div className='char-counter'>0 / 5000 chars</div>
+                        <div className='char-counter'>{jobDescription.length} / 5000 chars</div>
                     </div>
 
                     {/* Vertical Divider */}
@@ -79,9 +117,21 @@ const Home = () => {
                                 <span className='dropzone__icon'>
                                     <svg xmlns="http://www.w3.org/2000/svg" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polyline points="16 16 12 12 8 16" /><line x1="12" y1="12" x2="12" y2="21" /><path d="M20.39 18.39A5 5 0 0 0 18 9h-1.26A8 8 0 1 0 3 16.3" /></svg>
                                 </span>
-                                <p className='dropzone__title'>Click to upload or drag &amp; drop</p>
-                                <p className='dropzone__subtitle'>PDF or DOCX (Max 5MB)</p>
-                                <input ref={resumeInputRef} hidden type='file' id='resume' name='resume' accept='.pdf,.docx' />
+                                <p className='dropzone__title'>Click to choose a file</p>
+                                <p className='dropzone__subtitle'>PDF only (Max 5 MB)</p>
+                                {selectedResume && (
+                                    <p className='dropzone__file' role='status'>
+                                        Selected: {selectedResume.name}
+                                    </p>
+                                )}
+                                <input
+                                    hidden
+                                    type='file'
+                                    id='resume'
+                                    name='resume'
+                                    accept='.pdf,application/pdf'
+                                    onChange={handleResumeChange}
+                                />
                             </label>
                         </div>
 
@@ -92,7 +142,11 @@ const Home = () => {
                         <div className='self-description'>
                             <label className='section-label' htmlFor='selfDescription'>Quick Self-Description</label>
                             <textarea
-                                onChange={(e) => { setSelfDescription(e.target.value) }}
+                                value={selfDescription}
+                                onChange={(e) => {
+                                    setSelfDescription(e.target.value)
+                                    setFormError("")
+                                }}
                                 id='selfDescription'
                                 name='selfDescription'
                                 className='panel__textarea panel__textarea--short'
@@ -112,12 +166,17 @@ const Home = () => {
 
                 {/* Card Footer */}
                 <div className='interview-card__footer'>
-                    <span className='footer-info'>AI-Powered Strategy Generation &bull; Approx 30s</span>
+                    <div className='footer-status'>
+                        <span className='footer-info'>AI-Powered Strategy Generation &bull; Approx 30s</span>
+                        {formError && <p className='form-error' role='alert'>{formError}</p>}
+                        {isSubmitting && <p className='form-progress' role='status'>Generating your interview plan... This may take a little while.</p>}
+                    </div>
                     <button
                         onClick={handleGenerateReport}
-                        className='generate-btn'>
+                        className='generate-btn'
+                        disabled={isSubmitting}>
                         <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2l2.4 7.4H22l-6.2 4.5 2.4 7.4L12 17l-6.2 4.3 2.4-7.4L2 9.4h7.6z" /></svg>
-                        Generate My Interview Strategy
+                        {isSubmitting ? "Generating..." : "Generate My Interview Strategy"}
                     </button>
                 </div>
             </div>

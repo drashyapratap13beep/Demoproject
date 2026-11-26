@@ -1,16 +1,44 @@
-# React + Vite
+# YTGenAI
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+A full-stack interview-planning app with a React frontend and an Express backend.
 
-Currently, two official plugins are available:
+## Prerequisites
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Babel](https://babeljs.io/) (or [oxc](https://oxc.rs) when used in [rolldown-vite](https://vite.dev/guide/rolldown)) for Fast Refresh
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/) for Fast Refresh
+- Node.js 18+
+- MongoDB running locally on `mongodb://127.0.0.1:27017/ytgenai`
+- A Groq API key for AI generation
 
-## React Compiler
+## Backend
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+1. Open a terminal in `Backend`
+2. Copy `.env.example` to `.env` and update the values
+3. Install dependencies:
+   ```bash
+   npm install
+   ```
+4. Start the API server:
+   ```bash
+   npm run dev
+   ```
 
-## Expanding the ESLint configuration
+The API listens on `http://localhost:3000` by default.
 
-If you are developing a production application, we recommend using TypeScript with type-aware lint rules enabled. Check out the [TS template](https://github.com/vitejs/vite/tree/main/packages/create-vite/template-react-ts) for information on how to integrate TypeScript and [`typescript-eslint`](https://typescript-eslint.io) in your project.
+## Frontend
+
+1. Open a terminal in `Frontend`
+2. Install dependencies:
+   ```bash
+   npm install
+   ```
+3. Start the Vite dev server:
+   ```bash
+   npm run dev
+   ```
+
+The app runs on `http://localhost:5173` by default.
+
+## Notes
+
+- The backend uses MongoDB for auth and report storage.
+- The AI features require `GROQ_API_KEY` in the backend environment. The default model is `openai/gpt-oss-20b`; set `GROQ_MODEL` to use another Groq model that supports structured outputs.
+- If you do not want to use the cloud API, keep the backend disabled until the environment is configured.

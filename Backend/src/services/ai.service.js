@@ -1,12 +1,9 @@
-const { GoogleGenAI } = require("@google/genai")
 const { z } = require("zod")
 const { zodToJsonSchema } = require("zod-to-json-schema")
 const puppeteer = require("puppeteer")
 
-const ai = new GoogleGenAI({
-    apiKey: process.env.GOOGLE_GENAI_API_KEY
-})
-
+const GROQ_API_URL = "https://api.groq.com/openai/v1/chat/completions"
+const MODEL_NAME = process.env.GROQ_MODEL || "openai/gpt-oss-20b"
 
 const interviewReportSchema = z.object({
     matchScore: z.number().describe("A score between 0 and 100 indicating how well the candidate's profile matches the job describe"),
@@ -16,7 +13,7 @@ const interviewReportSchema = z.object({
         answer: z.string().describe("How to answer this question, what points to cover, what approach to take etc.")
     })).describe("Technical questions that can be asked in the interview along with their intention and how to answer them"),
     behavioralQuestions: z.array(z.object({
-        question: z.string().describe("The technical question can be asked in the interview"),
+        question: z.string().describe("The behavioral question can be asked in the interview"), // Fixed typo here
         intention: z.string().describe("The intention of interviewer behind asking this question"),
         answer: z.string().describe("How to answer this question, what points to cover, what approach to take etc.")
     })).describe("Behavioral questions that can be asked in the interview along with their intention and how to answer them"),
@@ -32,52 +29,97 @@ const interviewReportSchema = z.object({
     title: z.string().describe("The title of the job for which the interview report is generated"),
 })
 
+async function generateStructuredContent({ prompt, schema, schemaName }) {
+    const apiKey = process.env.GROQ_API_KEY
+    if (!apiKey) {
+        throw new Error("GROQ_API_KEY is not configured")
+    }
+
+    const jsonSchema = zodToJsonSchema(schema)
+    delete jsonSchema.$schema
+
+    const response = await fetch(GROQ_API_URL, {
+        method: "POST",
+        headers: {
+            "Authorization": `Bearer ${apiKey}`,
+            "Content-Type": "application/json"
+        },
+        body: JSON.stringify({
+            model: MODEL_NAME,
+            messages: [
+                {
+                    role: "system",
+                    content: "Follow the user's task and return only the requested structured content."
+                },
+                { role: "user", content: prompt }
+            ],
+            response_format: {
+                type: "json_schema",
+                json_schema: {
+                    name: schemaName,
+                    strict: true,
+                    schema: jsonSchema
+                }
+            }
+        })
+    })
+
+    let responseBody
+    try {
+        responseBody = await response.json()
+    } catch {
+        throw new Error(`Groq returned an invalid response (${response.status})`)
+    }
+
+    if (!response.ok) {
+        const message = responseBody?.error?.message || response.statusText
+        throw new Error(`Groq API request failed (${response.status}): ${message}`)
+    }
+
+    const content = responseBody?.choices?.[0]?.message?.content
+    if (typeof content !== "string" || !content.trim()) {
+        throw new Error("Groq returned an empty response")
+    }
+
+    return schema.parse(JSON.parse(content))
+}
+
 async function generateInterviewReport({ resume, selfDescription, jobDescription }) {
-
-
     const prompt = `Generate an interview report for a candidate with the following details:
                         Resume: ${resume}
                         Self Description: ${selfDescription}
-                        Job Description: ${jobDescription}
-`
+                        Job Description: ${jobDescription}`
 
-    const response = await ai.models.generateContent({
-        model: "gemini-3-flash-preview",
-        contents: prompt,
-        config: {
-            responseMimeType: "application/json",
-            responseSchema: zodToJsonSchema(interviewReportSchema),
-        }
+    return generateStructuredContent({
+        prompt,
+        schema: interviewReportSchema,
+        schemaName: "interview_report"
     })
-
-    return JSON.parse(response.text)
-
-
 }
-
-
 
 async function generatePdfFromHtml(htmlContent) {
     const browser = await puppeteer.launch()
-    const page = await browser.newPage();
-    await page.setContent(htmlContent, { waitUntil: "networkidle0" })
+    try {
+        const page = await browser.newPage()
+        await page.setContent(htmlContent, { waitUntil: "networkidle0" })
 
-    const pdfBuffer = await page.pdf({
-        format: "A4", margin: {
-            top: "20mm",
-            bottom: "20mm",
-            left: "15mm",
-            right: "15mm"
-        }
-    })
+        const pdfBuffer = await page.pdf({
+            format: "A4",
+            margin: {
+                top: "20mm",
+                bottom: "20mm",
+                left: "15mm",
+                right: "15mm"
+            }
+        })
 
-    await browser.close()
-
-    return pdfBuffer
+        return pdfBuffer
+    } finally {
+        await browser.close() // Ensures browser always closes even if an error occurs
+    }
 }
 
 async function generateResumePdf({ resume, selfDescription, jobDescription }) {
-
     const resumePdfSchema = z.object({
         html: z.string().describe("The HTML content of the resume which can be converted to PDF using any library like puppeteer")
     })
@@ -95,22 +137,15 @@ async function generateResumePdf({ resume, selfDescription, jobDescription }) {
                         The resume should not be so lengthy, it should ideally be 1-2 pages long when converted to PDF. Focus on quality rather than quantity and make sure to include all the relevant information that can increase the candidate's chances of getting an interview call for the given job description.
                     `
 
-    const response = await ai.models.generateContent({
-        model: "gemini-3-flash-preview",
-        contents: prompt,
-        config: {
-            responseMimeType: "application/json",
-            responseSchema: zodToJsonSchema(resumePdfSchema),
-        }
+    const jsonContent = await generateStructuredContent({
+        prompt,
+        schema: resumePdfSchema,
+        schemaName: "resume_pdf"
     })
-
-
-    const jsonContent = JSON.parse(response.text)
 
     const pdfBuffer = await generatePdfFromHtml(jsonContent.html)
 
     return pdfBuffer
-
 }
 
 module.exports = { generateInterviewReport, generateResumePdf }
